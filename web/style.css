@@ -297,10 +297,15 @@ body>#transaction{position:fixed;bottom:20px;left:50%;transform:translateX(-50%)
  .sepolia .presets button{padding:6px 2px;font-size:12px}
 }
 @media(max-width:680px){
- .sepolia header .wrap{display:grid;grid-template-columns:1fr auto auto auto;gap:5px}
+ .sepolia header .wrap{display:grid;grid-template-columns:1fr auto auto;gap:6px;height:auto;padding:10px 0}
+ .sepolia header .logo{grid-column:1/3;white-space:nowrap;font-size:18px}
+ .sepolia header #wallet{grid-column:3;grid-row:1;justify-self:end}
+ .sepolia header .nav,.sepolia header .outline{grid-row:2;gap:4px;font-size:12px;padding:6px 5px}
+ .sepolia header .network{grid-column:1;grid-row:2;white-space:nowrap;font-size:11px;margin:0}
+ .sepolia header .nav{grid-column:2}
+ .sepolia header .outline{grid-column:3;justify-self:end}
+ .sepolia header .nav .icon,.sepolia header .outline .icon{display:none}
  .sepolia header .spacer{display:none}
- .sepolia .network{grid-column:1/-1;margin-top:3px}
- .sepolia header .nav,.sepolia header .outline{font-size:0;gap:0}
  .sepolia .intro h1{font-size:clamp(19px,5vw,24px);max-width:100%}
  .sepolia .intro p{max-width:66%}
  .sepolia .intro:after{background-position:right 72%}

@@ -8,7 +8,7 @@
 
 许多用户遇到同一个开源问题，却很难独自承担解决它的费用。Fund a Fix 把这些需求聚合成一份悬赏。发起人填写 GitHub Issue 和验收标准，赞助人可以持续追加出资。多名开发者并行提交方案，赞助人可以通过锁定的 Commit SHA 审阅确定的版本，随后按累计出资投票。获胜者自行领取奖金，无人过半时赞助人各自取回出资。
 
-[打开应用（Vercel Preview）](https://fund-a-c6jlnnj9c-elemens-projects.vercel.app) · [Sepolia 创建合约](https://sepolia.etherscan.io/address/0x861020181121cAf80052fab31bd7CaB490fbeA6f) · [部署交易](https://sepolia.etherscan.io/tx/0xbe31c2bf5d896dc5b0fc3fd5f7fdca04387f2476b3eb115beb5e05a13d2d940e)
+[打开应用（Vercel Preview）](https://fund-a-d8u7ezq9s-elemens-projects.vercel.app) · [Sepolia 创建合约](https://sepolia.etherscan.io/address/0x861020181121cAf80052fab31bd7CaB490fbeA6f) · [部署交易](https://sepolia.etherscan.io/tx/0xbe31c2bf5d896dc5b0fc3fd5f7fdca04387f2476b3eb115beb5e05a13d2d940e)
 
 ## Ethereum Sepolia
 
