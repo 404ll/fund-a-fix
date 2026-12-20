@@ -1,12 +1,12 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { createPublicClient, createWalletClient, http, parseEther, encodeFunctionData, encodeDeployData, toHex } from 'viem'
+import { createPublicClient, createWalletClient, http, parseEther, formatEther, encodeFunctionData, encodeDeployData, toHex } from 'viem'
 import {params,snapshot} from './protocol.mjs'
 import { foundry } from 'viem/chains'
 
 export const chainId = 414176
 
-export async function startChain() {
+export async function startChain(roles) {
   const compiler = process.env.VYPER || (existsSync('.venv/bin/vyper') ? '.venv/bin/vyper' : 'vyper')
   const [json, bytecode] = execFileSync(compiler, ['-f', 'abi,bytecode', 'contracts/FundAFix.vy'], {encoding:'utf8'}).trim().split('\n')
   const abi = JSON.parse(json)
@@ -25,17 +25,19 @@ export async function startChain() {
   const config = {chain:{...foundry,id:chainId}, transport:http(url,{retryCount:0}), cacheTime:0}
   const client = createPublicClient(config)
   const wallet = createWalletClient(config)
-  const accounts = (await wallet.getAddresses()).slice(0,4)
+  const builtin = (await wallet.getAddresses()).slice(0,4)
+  const accounts = roles || builtin
   const receipt = async hash => {
     const result = await client.waitForTransactionReceipt({hash,pollingInterval:60})
     if(result.status !== 'success') throw Error('交易执行失败')
     return result
   }
   async function deploy(issue) {
-    const hash=await wallet.deployContract({abi,bytecode,account:accounts[2],args:[issue]})
+    const hash=await wallet.deployContract({abi,bytecode,account:builtin[2],args:[issue]})
     return (await receipt(hash)).contractAddress
   }
   async function send(address,index,fn,arg) {
+    if(roles)throw Error('请使用钱包扩展签名')
     const request={address,abi,account:accounts[index],functionName:fn,...params(fn,arg)}
     const {request:tx} = await client.simulateContract(request)
     return receipt(await wallet.writeContract(tx))
@@ -66,15 +68,18 @@ export async function startChain() {
     return result.contractAddress
   }
   async function faucet(to){
-    const hash=await wallet.sendTransaction({account:accounts[0],to,value:parseEther('1')})
+    const hash=await wallet.sendTransaction({account:builtin[0],to,value:parseEther('1')})
     await receipt(hash)
   }
   async function state(address,viewer) {
     const block=await client.getBlock()
     const logs=await client.getLogs({address,fromBlock:0n,toBlock:block.number})
-    return snapshot({address,abi,accounts,logs,now:block.timestamp,viewer,
+    const result=await snapshot({address,abi,accounts,logs,now:block.timestamp,viewer,
       balance:viewer && await client.getBalance({address:viewer,blockNumber:block.number}),
       read:(functionName,...args)=>client.readContract({address,abi,functionName,args,blockNumber:block.number})})
+    if(roles)result.roleBalances=await Promise.all(accounts.map(async address=>
+      formatEther(await client.getBalance({address,blockNumber:block.number}))))
+    return result
   }
   return {client,accounts,deploy,send,read,advance,state,close,buildTransaction,confirm,faucet}
 }

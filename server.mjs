@@ -1,12 +1,21 @@
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
 import {demoPR,sample,projectData,check,validate} from './protocol.mjs'
 import {randomUUID} from 'node:crypto'
 import {isAddress,zeroAddress,toHex} from 'viem'
 import {walletRpc} from './rpc.mjs'
 import {startChain,chainId} from './chain.mjs'
 
-const chain = await startChain()
+const book=process.argv.includes('--wallets')?
+  JSON.parse(await readFile(join(homedir(),'.config','fund-a-fix','roles.json'),'utf8')):null
+const roles=book && [book.lin,book.chen,book.alex,book.Mia,book.payer]
+if(book){
+  check(roles.every(a=>isAddress(a) && a!==zeroAddress) && new Set(roles.map(a=>a.toLowerCase())).size===5,'请检查本机钱包地址簿')
+}
+const chain = await startChain(roles)
+if(book)for(const address of roles)await chain.faucet(address)
 const projects = new Map()
 const pending = new Map()
 const network={id:toHex(chainId),genesis:(await chain.client.getBlock({blockNumber:0n})).hash}
@@ -14,7 +23,7 @@ const port = Number(process.env.PORT || 4176)
 const host = '127.0.0.1:' + port
 async function create(data) {
   const address = await chain.deploy(data.url)
-  if(data.sample){
+  if(data.sample && !roles){
     await chain.send(address,1,'fund','0.1')
     await chain.send(address,2,'submit',demoPR(139,'a'))
     await chain.send(address,3,'submit',demoPR(142,'b'))
@@ -24,9 +33,17 @@ async function create(data) {
 }
 let initial = await create(sample)
 const routes = {'/':'text/html','/app.js':'text/javascript','/style.css':'text/css','/hero.svg':'image/svg+xml','/logo.svg':'image/svg+xml'}
+if(book)Object.assign(routes,{'/sepolia.html':'text/html','/sepolia.js':'text/javascript'})
 async function api(body) {
   const {action,actor,arg,viewer}=body
   if(viewer!==undefined)check(isAddress(viewer) && viewer!==zeroAddress,'钱包地址无效')
+  if(action==='recipients' && book)return {payer:book.payer,roles:roles.slice(0,4)}
+  if(roles && !['state','advance','reset'].includes(action)){
+    const index=roles.findIndex(a=>a.toLowerCase()===viewer?.toLowerCase())
+    check(index!==-1,'请在扩展中连接对应的角色钱包')
+    if(!['create','faucet','confirm'].includes(action))
+      check((index<3)===['fund','vote','refund'].includes(action),'请切换至对应角色的钱包')
+  }
   async function prepare(){
     const tx=await chain.buildTransaction(viewer,address,action,arg)
     for(const [key,v] of pending)if(v.expires<Date.now())pending.delete(key)

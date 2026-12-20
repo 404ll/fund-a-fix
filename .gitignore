@@ -6,3 +6,5 @@ dist/
 .env*
 /public/
 Fund-a-Fix.html
+
+dist-local/

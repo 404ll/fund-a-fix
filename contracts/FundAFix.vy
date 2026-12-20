@@ -40,9 +40,21 @@ event Refunded:
     actor: indexed(address)
     amount: uint256
 
-issue: public(immutable(String[240]))
-deadline: public(immutable(uint256))
-vote_end: public(immutable(uint256))
+interface Bounty:
+    def initialize(url: String[240]): nonpayable
+
+event Created:
+    bounty: indexed(address)
+    creator: indexed(address)
+    metadata: String[8192]
+
+factory: public(immutable(address))
+count: public(uint256)
+projects: public(HashMap[uint256, address])
+created_at: public(HashMap[address, uint256])
+issue: public(String[240])
+deadline: public(uint256)
+vote_end: public(uint256)
 raised: public(uint256)
 pledge: public(HashMap[address, uint256])
 author: public(HashMap[uint256, address])
@@ -56,15 +68,36 @@ returned: public(uint256)
 
 @deploy
 def __init__(url: String[240]):
-    assert len(url) > 0
-    issue = url
-    deadline = block.timestamp + 14 * 86400
-    vote_end = deadline + 3 * 86400
+    factory = self
+    # Empty URL deploys the registry. Standalone local fixtures retain their old schedule.
+    if len(url) > 0:
+        self.issue = url
+        self.deadline = block.timestamp + 14 * 86400
+        self.vote_end = self.deadline + 3 * 86400
+
+@external
+def create(url: String[240], metadata: String[8192]) -> address:
+    assert self == factory and self.deadline == 0, "factory only"
+    assert len(url) > 0 and len(metadata) > 0, "missing project"
+    bounty: address = create_minimal_proxy_to(self)
+    extcall Bounty(bounty).initialize(url)
+    self.count += 1
+    self.projects[self.count] = bounty
+    self.created_at[bounty] = block.number
+    log Created(bounty=bounty, creator=msg.sender, metadata=metadata)
+    return bounty
+
+@external
+def initialize(url: String[240]):
+    assert msg.sender == factory and self != factory and self.deadline == 0, "factory only"
+    self.issue = url
+    self.deadline = block.timestamp + 300
+    self.vote_end = self.deadline + 180
 
 @external
 @payable
 def fund():
-    assert block.timestamp < deadline, "funding closed"
+    assert block.timestamp < self.deadline, "funding closed"
     assert msg.value > 0, "empty pledge"
     assert self.active_pr[msg.sender] == 0, "developer cannot fund"
     self.pledge[msg.sender] += msg.value
@@ -74,7 +107,7 @@ def fund():
 # All paths that change a candidate close at the same block timestamp.
 @internal
 def _register(pr: uint256, sha: bytes20):
-    assert block.timestamp < deadline, "submission closed"
+    assert block.timestamp < self.deadline, "submission closed"
     assert self.pledge[msg.sender] == 0, "sponsor cannot submit"
     assert pr > 0 and self.author[pr] == empty(address), "invalid or duplicate PR"
     assert sha != empty(bytes20), "empty SHA"
@@ -84,7 +117,7 @@ def _register(pr: uint256, sha: bytes20):
 
 @internal
 def _check_owner(pr: uint256):
-    assert block.timestamp < deadline, "submission closed"
+    assert block.timestamp < self.deadline, "submission closed"
     assert pr != 0 and self.active_pr[msg.sender] == pr, "not active author"
 
 @internal
@@ -95,7 +128,7 @@ def _clear(pr: uint256):
 
 @external
 def submit(pr: uint256, sha: bytes20):
-    assert block.timestamp < deadline, "submission closed"
+    assert block.timestamp < self.deadline, "submission closed"
     assert self.active_pr[msg.sender] == 0, "one active PR"
     self._register(pr, sha)
     log Submitted(actor=msg.sender, pr=pr, sha=sha)
@@ -124,7 +157,7 @@ def withdrawPR(pr: uint256):
 
 @external
 def vote(pr: uint256):
-    assert block.timestamp >= deadline and block.timestamp < vote_end, "outside voting"
+    assert block.timestamp >= self.deadline and block.timestamp < self.vote_end, "outside voting"
     assert self.winner == 0, "already won"
     assert pr == 0 or self.author[pr] != empty(address), "unknown PR"
     weight: uint256 = self.pledge[msg.sender]
@@ -147,7 +180,7 @@ def withdraw():
 
 @external
 def refund():
-    assert block.timestamp >= vote_end and self.winner == 0, "refund unavailable"
+    assert block.timestamp >= self.vote_end and self.winner == 0, "refund unavailable"
     amount: uint256 = self.pledge[msg.sender]
     assert amount > 0, "no refund"
     self.pledge[msg.sender] = 0

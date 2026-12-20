@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/style.css">
+<title>Fund a Fix · Sepolia 测试币分发</title>
+<script src="/sepolia.js" defer></script>
+</head>
+<body>
+<header><div class="wrap row">
+<a class="logo" href="/"><img src="/logo.svg" alt="">Fund a Fix</a>
+<div class="spacer"></div><a href="/">返回本地悬赏</a>
+</div></header>
+<main class="wrap distribution">
+<span class="network"><b></b>Ethereum Sepolia · 11155111</span>
+<h1>分发测试 ETH</h1>
+<p>4 笔独立转账，每人 0.01 Sepolia ETH，合计 0.04 ETH，另付测试网手续费。每笔都在扩展钱包中确认。</p>
+<section class="card">
+<div class="row"><strong>付款钱包</strong><div class="spacer"></div><span id="balance"></span></div>
+<code id="payer"></code>
+<div id="recipients"></div>
+<p role="status" id="message">正在核对本机地址簿…</p>
+<button class="primary wide" id="send" disabled>连接付款钱包</button>
+</section>
+<p class="note">仅在当前浏览器记录已提交的交易。若换设备或清空浏览器数据，先在 Sepolia Etherscan 核对记录，避免重复付款。</p>
+</main></body></html>

@@ -45,7 +45,9 @@ try{
       removeListener:name=>delete events[name],
       request:async ({method,params})=>{
         if(method==='eth_requestAccounts'||method==='eth_accounts')return [current]
-        if(method==='eth_chainId')return network
+        if(method==='eth_chainId')return window.reportedChain||network
+        if(method==='eth_getBlockByNumber' && params[0]==='0x0' && window.wrongGenesis)
+          return {hash:'0x'+'0'.repeat(64)}
         if(method==='wallet_switchEthereumChain')throw {code:4902}
         if(method==='wallet_addEthereumChain'){
           if(params[0].rpcUrls[0]!==location.origin+'/rpc')throw Error('bad RPC')
@@ -75,6 +77,17 @@ try{
   await wait('1.0000 测试 ETH')
   await page.evaluate(()=>window.notifyNetwork())
   await wait('1.0000 测试 ETH')
+  // A stale connection indicator cannot authorize a payment on a different chain.
+  await page.evaluate(()=>window.reportedChain='0xaa36a7')
+  await submit('fund')
+  await wait('请切换到 Fund a Fix 投票链')
+  assert.equal(sends,0)
+  await page.evaluate(()=>{window.reportedChain=null;window.wrongGenesis=true})
+  await submit('fund')
+  await wait('本地网络不匹配，请检查钱包 RPC '+origin+'/rpc')
+  assert.equal(sends,0)
+  await page.evaluate(()=>window.wrongGenesis=false)
+  console.log('Passed: no signing requests on Ethereum Sepolia or an unrelated local chain.')
   await page.evaluate(()=>window.rejectNext=true)
   await submit('fund')
   await wait('已取消钱包请求')

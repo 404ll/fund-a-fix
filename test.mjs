@@ -1,5 +1,5 @@
 import {strict as assert} from 'node:assert'
-import {parseEther} from 'viem'
+import {formatEther,parseEther} from 'viem'
 import {startChain} from './chain.mjs'
 const c=await startChain()
 const issue='https://github.com/openleaf/reader/issues/128'
@@ -103,4 +103,56 @@ try{
   await tx(0,'refund')
   assert.equal(await c.client.getBalance({address:a}),0n)
   console.log('Passed: deadlines, multiple PRs, late funding, unique weighted votes, winner payout, ties, rejection, abstention, zero candidates and refunds.')
+
+  // Isolated Anvil accounts 0–2 sponsor, 3–4 submit competing PRs.
+  const accounts=await c.client.request({method:'eth_accounts'})
+  c.accounts.push(accounts[4])
+  const half=parseEther('0.5')
+  // Each row is [description, wei per sponsor, PR per sponsor (0 rejects, null abstains), winner].
+  const cases=[
+    ['one wei below half',[half-1n,half,1n],[1,2,null],0],
+    ['exactly half with abstention',[half,half],[1,null],0],
+    ['one wei above half',[half+1n,half-1n],[1,null],1],
+    ['one wei breaks tie',[half,half-1n,1n],[1,2,1],1],
+    ['odd total, minority',[1n,2n],[1,null],0],
+    ['odd total, majority',[1n,2n],[1,2],2],
+    ['single wei pot',[1n],[1],1],
+    ['near unanimity',[1n,half],[1,2],2],
+    ['plurality with abstention',[45n,35n,20n],[1,2,null],0],
+    ['majority rejects',[51n,49n],[0,1],0],
+    ['no participation',[1n,1n],[null,null],0],
+    ['no funding',[],[],0],
+    ['two votes beat largest sponsor',[40n,35n,25n],[1,2,2],2]
+  ]
+  for(const [label,amounts,choices,winner] of cases){
+    a=await c.deploy(issue)
+    await tx(3,'submit',pr(1))
+    await tx(4,'submit',pr(2))
+    const total=amounts.reduce((sum,v)=>sum+v,0n)
+    for(const [i,value] of amounts.entries())await tx(i,'fund',formatEther(value))
+    await c.advance(a)
+    const tally=[0n,0n,0n]
+    for(const [i,id] of choices.entries()){
+      if(id===null)continue
+      await tx(i,'vote',String(id))
+      tally[id]+=amounts[i]
+      assert.equal(await c.read(a,'votes',BigInt(id)),tally[id],label)
+      assert.equal(await c.read(a,'winner'),id && 2n*tally[id]>total?BigInt(id):0n,label)
+    }
+    const state=await c.state(a)
+    assert.equal(state.winner,String(winner),label)
+    assert.equal(parseEther(state.raised),total,label)
+    assert.equal(parseEther(state.claimable),winner?total:0n,label)
+    if(winner){
+      await denied('already won',0,'vote','2')
+      await tx(winner+2,'withdraw')
+      assert.equal(await c.read(a,'paid'),total,label)
+    }else{
+      await c.advance(a)
+      for(const i of amounts.keys())await tx(i,'refund')
+      assert.equal(await c.read(a,'returned'),total,label)
+    }
+    assert.equal(await c.client.getBalance({address:a}),0n,label)
+    console.log('Passed:',label,'winner',winner,'PR weights',state.prs.map(p=>p.weight))
+  }
 }finally{c.close()}

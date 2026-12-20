@@ -6,7 +6,9 @@
   "private": true,
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test.mjs",
+    "start:wallets": "node server.mjs --wallets",
+    "test": "node test.mjs && node factory-test.mjs",
+    "build:local": "node build.mjs --local",
     "build": "node build.mjs"
   },
   "devDependencies": {
