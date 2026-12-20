@@ -1,86 +1,156 @@
 # pragma version 0.4.3
-# One instance per issue. ETH amounts are in wei.
 # pragma nonreentrancy on
 
+# PR numbers are scoped to the repository of this issue. Choice 0 rejects all.
 event Funded:
-    sponsor: indexed(address)
+    actor: indexed(address)
     amount: uint256
 
 event Submitted:
-    pull_request: String[240]
+    actor: indexed(address)
+    pr: indexed(uint256)
+    sha: bytes20
 
-event Approved:
-    sponsor: indexed(address)
+event Replaced:
+    actor: indexed(address)
+    previous: indexed(uint256)
+    pr: indexed(uint256)
+    sha: bytes20
+
+event CommitUpdated:
+    actor: indexed(address)
+    pr: indexed(uint256)
+    sha: bytes20
+
+event Retracted:
+    actor: indexed(address)
+    pr: indexed(uint256)
+    sha: bytes20
+
+event Voted:
+    actor: indexed(address)
+    pr: indexed(uint256)
     amount: uint256
 
 event Withdrawn:
+    actor: indexed(address)
     amount: uint256
 
 event Refunded:
-    sponsor: indexed(address)
+    actor: indexed(address)
     amount: uint256
 
-maintainer: public(immutable(address))
-deadline: public(immutable(uint256))
 issue: public(immutable(String[240]))
-pull_request: public(String[240])
-pledge: public(HashMap[address, uint256])
+deadline: public(immutable(uint256))
+vote_end: public(immutable(uint256))
 raised: public(uint256)
-claimable: public(uint256)
+pledge: public(HashMap[address, uint256])
+author: public(HashMap[uint256, address])
+active_pr: public(HashMap[address, uint256])
+commit_sha: public(HashMap[uint256, bytes20])
+voted: public(HashMap[address, bool])
+votes: public(HashMap[uint256, uint256])
+winner: public(uint256)
 paid: public(uint256)
 returned: public(uint256)
 
 @deploy
-def __init__(url: String[240], recipient: address, end: uint256):
-    assert len(url) > 0 and recipient != empty(address)
-    assert end > block.timestamp
+def __init__(url: String[240]):
+    assert len(url) > 0
     issue = url
-    maintainer = recipient
-    deadline = end
+    deadline = block.timestamp + 14 * 86400
+    vote_end = deadline + 3 * 86400
 
 @external
 @payable
 def fund():
-    assert block.timestamp < deadline, "closed"
-    assert msg.sender != maintainer and msg.value > 0, "invalid pledge"
+    assert block.timestamp < deadline, "funding closed"
+    assert msg.value > 0, "empty pledge"
+    assert self.active_pr[msg.sender] == 0, "developer cannot fund"
     self.pledge[msg.sender] += msg.value
     self.raised += msg.value
-    log Funded(sponsor=msg.sender, amount=msg.value)
+    log Funded(actor=msg.sender, amount=msg.value)
+
+# All paths that change a candidate close at the same block timestamp.
+@internal
+def _register(pr: uint256, sha: bytes20):
+    assert block.timestamp < deadline, "submission closed"
+    assert self.pledge[msg.sender] == 0, "sponsor cannot submit"
+    assert pr > 0 and self.author[pr] == empty(address), "invalid or duplicate PR"
+    assert sha != empty(bytes20), "empty SHA"
+    self.author[pr] = msg.sender
+    self.active_pr[msg.sender] = pr
+    self.commit_sha[pr] = sha
+
+@internal
+def _check_owner(pr: uint256):
+    assert block.timestamp < deadline, "submission closed"
+    assert pr != 0 and self.active_pr[msg.sender] == pr, "not active author"
+
+@internal
+def _clear(pr: uint256):
+    self.author[pr] = empty(address)
+    self.commit_sha[pr] = empty(bytes20)
+    self.active_pr[msg.sender] = 0
 
 @external
-def submit(pr: String[240]):
-    assert msg.sender == maintainer, "maintainer only"
-    assert block.timestamp < deadline, "closed"
-    assert len(pr) > 0 and len(self.pull_request) == 0, "invalid submission"
-    self.pull_request = pr
-    log Submitted(pull_request=pr)
+def submit(pr: uint256, sha: bytes20):
+    assert block.timestamp < deadline, "submission closed"
+    assert self.active_pr[msg.sender] == 0, "one active PR"
+    self._register(pr, sha)
+    log Submitted(actor=msg.sender, pr=pr, sha=sha)
 
 @external
-def approveWork():
-    assert block.timestamp < deadline, "closed"
-    assert len(self.pull_request) > 0, "not submitted"
-    amount: uint256 = self.pledge[msg.sender]
-    assert amount > 0, "no pledge"
-    self.pledge[msg.sender] = 0
-    self.claimable += amount
-    log Approved(sponsor=msg.sender, amount=amount)
+def updatePR(previous: uint256, pr: uint256, sha: bytes20):
+    self._check_owner(previous)
+    assert previous != pr, "same PR"
+    self._clear(previous)
+    self._register(pr, sha)
+    log Replaced(actor=msg.sender, previous=previous, pr=pr, sha=sha)
+
+@external
+def updateCommit(pr: uint256, sha: bytes20):
+    self._check_owner(pr)
+    assert sha != empty(bytes20), "empty SHA"
+    assert sha != self.commit_sha[pr], "unchanged SHA"
+    self.commit_sha[pr] = sha
+    log CommitUpdated(actor=msg.sender, pr=pr, sha=sha)
+
+@external
+def withdrawPR(pr: uint256):
+    self._check_owner(pr)
+    log Retracted(actor=msg.sender, pr=pr, sha=self.commit_sha[pr])
+    self._clear(pr)
+
+@external
+def vote(pr: uint256):
+    assert block.timestamp >= deadline and block.timestamp < vote_end, "outside voting"
+    assert self.winner == 0, "already won"
+    assert pr == 0 or self.author[pr] != empty(address), "unknown PR"
+    weight: uint256 = self.pledge[msg.sender]
+    assert weight > 0, "not a sponsor"
+    assert not self.voted[msg.sender], "already voted"
+    self.voted[msg.sender] = True
+    self.votes[pr] += weight
+    # The denominator includes abstentions and rejections. Exactly half cannot win.
+    if pr != 0 and self.votes[pr] > self.raised // 2:
+        self.winner = pr
+    log Voted(actor=msg.sender, pr=pr, amount=weight)
 
 @external
 def withdraw():
-    assert msg.sender == maintainer, "maintainer only"
-    amount: uint256 = self.claimable
-    assert amount > 0, "nothing to withdraw"
-    self.claimable = 0
-    self.paid += amount
-    raw_call(maintainer, b"", value=amount)
-    log Withdrawn(amount=amount)
+    assert self.winner != 0 and self.author[self.winner] == msg.sender, "winner only"
+    assert self.paid == 0, "already withdrawn"
+    self.paid = self.raised
+    raw_call(msg.sender, b"", value=self.paid)
+    log Withdrawn(actor=msg.sender, amount=self.paid)
 
 @external
 def refund():
-    assert block.timestamp >= deadline, "still open"
+    assert block.timestamp >= vote_end and self.winner == 0, "refund unavailable"
     amount: uint256 = self.pledge[msg.sender]
     assert amount > 0, "no refund"
     self.pledge[msg.sender] = 0
     self.returned += amount
     raw_call(msg.sender, b"", value=amount)
-    log Refunded(sponsor=msg.sender, amount=amount)
+    log Refunded(actor=msg.sender, amount=amount)

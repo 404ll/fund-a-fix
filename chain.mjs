@@ -1,9 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { createPublicClient, createWalletClient, http, parseEther, formatEther, parseEventLogs, encodeFunctionData, encodeDeployData, toHex } from 'viem'
+import { createPublicClient, createWalletClient, http, parseEther, encodeFunctionData, encodeDeployData, toHex } from 'viem'
+import {params,snapshot} from './protocol.mjs'
 import { foundry } from 'viem/chains'
 
-export const chainId = 414173
+export const chainId = 414176
 
 export async function startChain() {
   const compiler = process.env.VYPER || (existsSync('.venv/bin/vyper') ? '.venv/bin/vyper' : 'vyper')
@@ -24,37 +25,35 @@ export async function startChain() {
   const config = {chain:{...foundry,id:chainId}, transport:http(url,{retryCount:0}), cacheTime:0}
   const client = createPublicClient(config)
   const wallet = createWalletClient(config)
-  const accounts = (await wallet.getAddresses()).slice(0,3)
+  const accounts = (await wallet.getAddresses()).slice(0,4)
   const receipt = async hash => {
     const result = await client.waitForTransactionReceipt({hash,pollingInterval:60})
     if(result.status !== 'success') throw Error('交易执行失败')
     return result
   }
-  async function deploy(issue,days=7) {
-    const deadline = (await client.getBlock()).timestamp + BigInt(days * 86400)
-    const hash = await wallet.deployContract({abi,bytecode,account:accounts[2],args:[issue,accounts[2],deadline]})
+  async function deploy(issue) {
+    const hash=await wallet.deployContract({abi,bytecode,account:accounts[2],args:[issue]})
     return (await receipt(hash)).contractAddress
   }
   async function send(address,index,fn,arg) {
-    const request = {address,abi,account:accounts[index],functionName:fn,
-      args:fn==='submit'?[arg]:[], value:fn==='fund'?parseEther(arg):0n}
+    const request={address,abi,account:accounts[index],functionName:fn,...params(fn,arg)}
     const {request:tx} = await client.simulateContract(request)
     return receipt(await wallet.writeContract(tx))
   }
   const read = (address,functionName,...args) => client.readContract({address,abi,functionName,args})
   async function advance(address) {
-    const end = await read(address,'deadline')
-    if((await client.getBlock()).timestamp >= end) throw Error('已经截止')
+    const now=(await client.getBlock()).timestamp
+    const deadline=await read(address,'deadline')
+    const end=now<deadline?deadline:await read(address,'vote_end')
+    if(now>=end || await read(address,'winner'))throw Error('已结束')
     await client.request({method:'evm_setNextBlockTimestamp',params:[Number(end)]})
     await client.request({method:'evm_mine',params:[]})
   }
   async function buildTransaction(from,address,action,arg) {
     if(action==='create'){
-      const deadline=(await client.getBlock()).timestamp + 604800n
-      return {from,data:encodeDeployData({abi,bytecode,args:[arg.url,arg.recipient,deadline]}),value:'0x0'}
+      return {from,data:encodeDeployData({abi,bytecode,args:[arg.url]}),value:'0x0'}
     }
-    const args=action==='submit'?[arg]:[]
-    const value=action==='fund'?parseEther(arg):0n
+    const {args,value}=params(action,arg)
     await client.simulateContract({account:from,address,abi,functionName:action,args,value})
     return {from,to:address,data:encodeFunctionData({abi,functionName:action,args}),value:toHex(value)}
   }
@@ -71,36 +70,11 @@ export async function startChain() {
     await receipt(hash)
   }
   async function state(address,viewer) {
-    const fields = ['issue','maintainer','deadline','pull_request','raised','paid','claimable','returned']
-    const [values,pledges,logs,block,balance,own] = await Promise.all([
-      Promise.all(fields.map(f=>read(address,f))),
-      Promise.all(accounts.map(a=>read(address,'pledge',a))),
-      client.getLogs({address,fromBlock:0n,toBlock:'latest'}),client.getBlock(),
-      viewer && client.getBalance({address:viewer}),viewer && read(address,'pledge',viewer)
-    ])
-    const result = Object.fromEntries(fields.map((f,i)=>[f,i>=4?formatEther(values[i]):values[i]]))
-    result.deadline = Number(result.deadline)
-    result.pending = formatEther(values[4]-values[5]-values[6]-values[7])
-    result.pledges = pledges.map(v=>formatEther(v))
-    result.now = Number(block.timestamp)
-    const participants=accounts.map(a=>a.toLowerCase())
-    function index(a){
-      const key=a.toLowerCase()
-      if(!participants.includes(key))participants.push(key)
-      return participants.indexOf(key)
-    }
-    result.developer=index(result.maintainer)
-    if(viewer){
-      result.viewer=index(viewer)
-      result.balance=formatEther(balance)
-      result.pledges[result.viewer]=formatEther(own)
-    }
-    result.events = parseEventLogs({abi,logs}).map(e=>({
-      name:e.eventName,hash:e.transactionHash,block:Number(e.blockNumber),
-      actor:index(e.args.sponsor || result.maintainer),
-      amount:formatEther(e.args.amount||0n)
-    })).reverse()
-    return {address,accounts:participants,...result}
+    const block=await client.getBlock()
+    const logs=await client.getLogs({address,fromBlock:0n,toBlock:block.number})
+    return snapshot({address,abi,accounts,logs,now:block.timestamp,viewer,
+      balance:viewer && await client.getBalance({address:viewer,blockNumber:block.number}),
+      read:(functionName,...args)=>client.readContract({address,abi,functionName,args,blockNumber:block.number})})
   }
   return {client,accounts,deploy,send,read,advance,state,close,buildTransaction,confirm,faucet}
 }

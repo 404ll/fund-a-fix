@@ -183,3 +183,34 @@ dialog h2{font-size:21px}
  .walletInfo{justify-content:center;width:100%}
  footer .outline{font-size:12px;padding:5px}
 }
+.a3{background:#ffe0ef;color:#ad356d}
+.rule{border-top:1px solid var(--line);padding-top:14px;margin-top:20px;font-size:13px;color:#67657a}
+.heading{justify-content:space-between}
+.heading h3{margin:0}
+.option{padding:14px;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+.option.won{background:#f0fcf6;border-color:#96debf}
+.option em{color:#5334ca;background:#eee9ff}
+.option.won em:first-of-type{background:#d5f6e9;color:#0d7958}
+.option .row{flex-wrap:wrap}
+.option span:not(.avatar){font-size:13px;color:#68687c}
+.option .outline{padding:5px 12px;font-size:13px;color:var(--violet);border-color:#cfc5fb}
+.score{margin-top:10px}
+progress{height:10px;flex:1;min-width:50px;accent-color:var(--violet)}
+.won progress{accent-color:#169365}
+.roles button{padding:7px 10px}
+@media(max-width:970px){.roles button span:last-child{display:none}footer .wrap{gap:3px}}
+@media(max-width:680px){.tabs{gap:12px;padding:0 12px}.tabs button{font-size:13px}.option{padding:10px}.roles button{padding:6px 3px}.meta{gap:8px}}
+@media(max-width:680px){
+ header .wrap{gap:4px}
+ header .outline{font-size:0;gap:0;padding:7px}
+ header .outline .icon{width:16px;height:16px}
+ .nav .icon:last-child{display:none}
+ .tabs{justify-content:space-between}
+}
+.version{margin-top:9px;gap:6px;font-size:12px;color:var(--muted)}
+.version .plain,.activity .mono{padding:3px 5px}
+.version .icon{height:14px;width:14px}
+.controls{border-top:1px solid var(--line);padding-top:12px;margin-top:10px}
+.controls .plain{font-size:13px;color:#b83656;margin-left:auto;padding:5px 2px}
+.sha-input{font:13px ui-monospace,monospace}
+@media(max-width:430px){.controls{gap:5px}.controls .outline{padding:5px 7px}.version{gap:3px}}

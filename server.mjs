@@ -1,5 +1,6 @@
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
+import {demoPR,sample,projectData,check,validate} from './protocol.mjs'
 import {randomUUID} from 'node:crypto'
 import {isAddress,zeroAddress,toHex} from 'viem'
 import {walletRpc} from './rpc.mjs'
@@ -9,23 +10,19 @@ const chain = await startChain()
 const projects = new Map()
 const pending = new Map()
 const network={id:toHex(chainId),genesis:(await chain.client.getBlock({blockNumber:0n})).hash}
-const port = Number(process.env.PORT || 4174)
+const port = Number(process.env.PORT || 4176)
 const host = '127.0.0.1:' + port
-const sample = {
-  title:'支持将收藏批量导出为 Markdown',
-  url:'https://github.com/openleaf/reader/issues/128',
-  description:'目前只能逐篇复制收藏内容。希望能一次导出选中的文章，保留原文链接和标签，方便迁移到 Obsidian 或本地知识库。',
-  criteria:['支持多选文章，一键导出 ZIP 压缩包','每篇文章独立保存为 .md 文件，保留标题、来源和标签','批量导出 100 篇文章时，界面可正常操作'],
-  sample:true
-}
 async function create(data) {
   const address = await chain.deploy(data.url)
-  if(data.sample) await chain.send(address,1,'fund','0.3')
+  if(data.sample){
+    await chain.send(address,1,'fund','0.1')
+    await chain.send(address,2,'submit',demoPR(139,'a'))
+    await chain.send(address,3,'submit',demoPR(142,'b'))
+  }
   projects.set(address,data)
   return address
 }
 let initial = await create(sample)
-const check=(v,msg)=>{if(!v)throw Error(msg)}
 const routes = {'/':'text/html','/app.js':'text/javascript','/style.css':'text/css','/hero.svg':'image/svg+xml','/logo.svg':'image/svg+xml'}
 async function api(body) {
   const {action,actor,arg,viewer}=body
@@ -34,7 +31,7 @@ async function api(body) {
     const tx=await chain.buildTransaction(viewer,address,action,arg)
     for(const [key,v] of pending)if(v.expires<Date.now())pending.delete(key)
     const token=randomUUID()
-    pending.set(token,{tx,project:action==='create'?arg:null,expires:Date.now()+600000})
+    pending.set(token,{tx,project:action==='create'?projectData(arg):null,expires:Date.now()+600000})
     return {tx,token}
   }
   let address = body.address || initial
@@ -53,16 +50,9 @@ async function api(body) {
     check(viewer,'请先连接钱包')
     await chain.faucet(viewer)
   }else if(action==='create') {
-    const {title,url,description,criteria}=arg
-    check(typeof url==='string' && !arg.sample,'无效的悬赏信息')
-    check(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/.test(url) && url.length<=240,'请填写有效的 GitHub Issue 链接')
-    check(title?.trim() && title.length<=70 && description?.trim() && description.length<=600,'请填写标题和说明')
-    check(Array.isArray(criteria) && criteria.length>0 && criteria.length<=8 && criteria.every(v=>v.trim() && v.length<=180),'请填写 1–8 条验收标准，每条最多 180 字')
-    if(viewer){
-      check(isAddress(arg.recipient) && arg.recipient!==zeroAddress,'请填写有效的开发者钱包地址')
-      return prepare()
-    }
-    address=await create({title,url,description,criteria})
+    const fresh=projectData(arg)
+    if(viewer)return prepare()
+    address=await create(fresh)
   } else if(action==='reset'){
     initial=await create(sample)
     address=initial
@@ -70,12 +60,8 @@ async function api(body) {
   } else if(action==='advance') {
     await chain.advance(address)
   } else if(action!=='state') {
-    check((viewer || [0,1,2].includes(actor)) && ['fund','submit','approveWork','withdraw','refund'].includes(action),'操作无效')
-    if(action==='fund') check(typeof arg==='string' && /^\d{1,2}(\.\d{1,6})?$/.test(arg) && Number(arg)>0 && Number(arg)<=10,'请输入大于 0 且不超过 10 的金额，最多 6 位小数')
-    if(action==='submit') {
-      const prefix=project.url.split('/issues/')[0]+'/pull/'
-      check(typeof arg==='string' && arg.startsWith(prefix) && /^[1-9]\d*$/.test(arg.slice(prefix.length)) && arg.length<=240,'请填写该仓库的 GitHub PR 链接')
-    }
+    check(viewer || [0,1,2,3].includes(actor),'身份无效')
+    validate(project,action,arg)
     if(viewer)return prepare()
     await chain.send(address,actor,action,arg)
   }
@@ -84,13 +70,13 @@ async function api(body) {
 let queue=Promise.resolve()
 createServer(async (req,res)=>{
   res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
   try {
     check(req.headers.host===host,'仅限本机访问')
     if(req.url==='/rpc')return await walletRpc(req,res,chain.client,host)
     if(req.method==='GET' && Object.hasOwn(routes,req.url)){
       res.setHeader('Content-Type',routes[req.url]+'; charset=utf-8')
-      return res.end(await readFile('public'+(req.url==='/'?'/index.html':req.url)))
+      return res.end(await readFile('web'+(req.url==='/'?'/index.html':req.url)))
     }
     if(req.method!=='POST' || req.url!=='/api') return res.writeHead(404).end()
     check(req.headers.origin==='http://'+host && req.headers['content-type']==='application/json','请求来源无效')
