@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "viem": "^2.58.14"
+  },
+  "name": "fund-a-fix",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

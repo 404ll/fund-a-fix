@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/logo.svg">
+<title>Fund a Fix · 开源悬赏</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap row">
+  <div class="logo"><img src="/logo.svg" alt="">Fund a Fix</div>
+  <button data-act="list" class="plain nav"><i data-icon="layers"></i>悬赏列表<i data-icon="down"></i></button>
+  <div class="spacer"></div><span class="network"><b></b>Anvil 本地链</span>
+  <button data-act="new" class="outline"><i data-icon="plus"></i>发起悬赏</button>
+  <button data-act="wallet" class="primary" id="wallet">连接钱包</button>
+</div></header>
+<main class="wrap" id="main"><p>正在读取本地合约…</p></main>
+<footer><div class="wrap row" id="demo"></div></footer>
+<dialog id="modal"></dialog>
+<div id="toast" role="status"></div>
+</body></html>
