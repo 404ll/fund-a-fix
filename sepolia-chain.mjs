@@ -1,6 +1,7 @@
 import {createPublicClient,encodeFunctionData,fallback,formatEther,getAddress,http,isAddress,keccak256,parseEventLogs,toHex} from 'viem'
 import {sepolia} from 'viem/chains'
 import {check,projectData,params,snapshot,validate} from './protocol.mjs'
+import {confirmedAddress} from './receipt.mjs'
 
 const abi=CONTRACT_ABI
 const factory='0x861020181121cAf80052fab31bd7CaB490fbeA6f'
@@ -59,8 +60,9 @@ async function events(address,start,tip){
   history.set(address,{next:tip+1n,logs})
   return logs
 }
-async function state(id,viewer){
+async function state(id,viewer,minBlock=0n){
   const block=await client.getBlock()
+  check(block.number>=minBlock,'正在同步最新区块')
   const [items,balance]=await Promise.all([list(block.number),viewer && client.getBalance({address:viewer,blockNumber:block.number})])
   const base={network,list:items,now:Number(block.timestamp),balance:viewer?formatEther(balance):undefined}
   if(!id)return base
@@ -75,15 +77,17 @@ async function confirm(hash,token,viewer){
   const expected=intents.get(token)
   check(expected && expected.from===viewer,'签名请求已过期，请刷新。')
   const receipt=await client.waitForTransactionReceipt({hash,timeout:150000,confirmations:1})
-  const tx=await client.getTransaction({hash})
-  check(receipt.status==='success' && tx.chainId===sepolia.id && tx.from.toLowerCase()===viewer.toLowerCase()
-    && tx.to?.toLowerCase()===expected.to.toLowerCase() && tx.input===expected.data && tx.value===BigInt(expected.value),
-    '交易失败或内容不匹配，请查看 Etherscan。')
+  if(receipt.status==='reverted' && receipt.transactionHash.toLowerCase()===hash.toLowerCase()){
+    intents.delete(token)
+    throw Object.assign(Error('交易已回滚，操作未生效。请在 Etherscan 查看原因。'),{reverted:true})
+  }
+  const address=confirmedAddress(abi,receipt,hash,expected)
+  if(!address)throw Object.assign(Error('交易已上链，但未匹配到本次操作。请核对交易，勿重复提交。'),{unmatched:true})
+  let result
+  try{result=await state(address,viewer,receipt.blockNumber)}
+  catch{throw Object.assign(Error('交易已确认，悬赏数据尚未同步。请重新查询，勿重复提交。'),{confirmed:address})}
   intents.delete(token)
-  const address=expected.to===factory?
-    parseEventLogs({abi,logs:receipt.logs,eventName:'Created'}).find(e=>e.address.toLowerCase()===factory.toLowerCase())?.args.bounty:expected.to
-  check(address,'未找到新悬赏地址')
-  return state(address,viewer)
+  return result
 }
 window.sepoliaChain=async({action,address,viewer,arg,hash,token})=>{
   await verify()
@@ -107,6 +111,6 @@ window.sepoliaChain=async({action,address,viewer,arg,hash,token})=>{
   await client.simulateContract({...request,account:viewer})
   const tx={from:viewer,to,data:encodeFunctionData(request),value:toHex(options.value)}
   const key=crypto.randomUUID()
-  intents.set(key,tx)
+  intents.set(key,{...tx,action,args:options.args})
   return {tx,token:key}
 }

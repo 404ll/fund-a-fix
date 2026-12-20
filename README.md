@@ -8,12 +8,13 @@
 
 许多用户遇到同一个开源问题，却很难独自承担解决它的费用。Fund a Fix 把这些需求聚合成一份悬赏。发起人填写 GitHub Issue 和验收标准，赞助人可以持续追加出资。多名开发者并行提交方案，赞助人可以通过锁定的 Commit SHA 审阅确定的版本，随后按累计出资投票。获胜者自行领取奖金，无人过半时赞助人各自取回出资。
 
-[打开应用（Vercel Preview）](https://fund-a-d8u7ezq9s-elemens-projects.vercel.app) · [Sepolia 创建合约](https://sepolia.etherscan.io/address/0x861020181121cAf80052fab31bd7CaB490fbeA6f) · [部署交易](https://sepolia.etherscan.io/tx/0xbe31c2bf5d896dc5b0fc3fd5f7fdca04387f2476b3eb115beb5e05a13d2d940e)
+[打开应用（Vercel Preview）](https://fund-a-cl8nm71hr-elemens-projects.vercel.app) · [Sepolia 创建合约](https://sepolia.etherscan.io/address/0x861020181121cAf80052fab31bd7CaB490fbeA6f) · [部署交易](https://sepolia.etherscan.io/tx/0xbe31c2bf5d896dc5b0fc3fd5f7fdca04387f2476b3eb115beb5e05a13d2d940e)
 
 ## Ethereum Sepolia
 
 - 链 ID 为 11155111。创建合约地址为 `0x861020181121cAf80052fab31bd7CaB490fbeA6f`，部署区块为 12375091。仅使用 Sepolia ETH。
 - 打开应用，连接钱包，点击「发起悬赏」。每次创建会生成一个独立托管资金的代理合约，计时从创建交易上链开始。请预先准备好公开 Issue、同仓库的候选 PR 和参与钱包。
+- 钱包可能通过中间合约转发请求。页面会核对交易哈希、目标合约发出的事件、操作地址和对应参数。如果看到「核对交易」，点击「重新查询交易」即可读取原交易，无需再次签名。刷新或关闭页面后，先在 Etherscan 和最近悬赏中核对结果，避免重复提交。
 - 进入悬赏后复制浏览器地址即可分享。首页列出最近 24 份悬赏，早期悬赏可通过保存的 `?bounty=合约地址` 链接访问。标题、说明、验收标准和钱包活动公开上链，请勿填写敏感信息。
 - 例如三位赞助人分别出资 0.004、0.0035 和 0.0025 Sepolia ETH。第一位和第三位投同一个 PR，该方案即以 65% 的支持率胜出。需为每笔操作预留网络费用。请在截止前留出区块确认时间。
 

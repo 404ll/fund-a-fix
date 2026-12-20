@@ -13,6 +13,7 @@ try{
   const origin='http://127.0.0.1:14182'
   const wallet=createWalletClient({chain:{...foundry,id:chainId},transport:http(c.client.transport.url)})
   const accounts=await wallet.getAddresses()
+  let sends=0,omitLogs=true
   const page=await browser.newPage()
   page.setDefaultTimeout(12000)
   page.on('pageerror',e=>console.log('page error',e.message))
@@ -20,7 +21,15 @@ try{
     const req=route.request(),url=new URL(req.url())
     if(url.origin===origin && url.pathname==='/rpc'){
       const response=await fetch(c.client.transport.url,{method:'POST',body:req.postData(),headers:{'Content-Type':'application/json'}})
-      return route.fulfill({contentType:'application/json',body:await response.text()})
+      const json=await response.json()
+      for(const {result} of [json].flat()){
+        if(!result?.transactionHash || !result.logs)continue
+        // A wallet wrapper changes the outer recipient. On the first lookup
+        // also omit the logs, so only a read-only retry can confirm creation.
+        result.to=accounts[8]
+        if(omitLogs){result.logs=[];omitLogs=false}
+      }
+      return route.fulfill({json})
     }
     if(url.origin==='https://api.github.com'){
       const number=Number(url.pathname.split('/').pop())
@@ -38,6 +47,7 @@ try{
   })
   await page.exposeFunction('localRPC',async ({method,params})=>{
     if(method==='eth_sendTransaction'){
+      sends++
       assert.equal(params[0].chainId,toHex(chainId))
       const {from,to,value,data}=params[0]
       return wallet.sendTransaction({account:from,to,value:BigInt(value),data})
@@ -67,7 +77,12 @@ try{
   await page.fill('[name=description]','支持导出')
   await page.fill('[name=criteria]','文件可读')
   await click('#create .primary')
+  await wait('核对交易')
+  assert.equal(await page.locator('#create').count(),0)
+  await act('recheck')
   await wait('新增导出功能')
+  assert.equal(sends,1)
+  assert.equal(await c.read(factory,'count'),1n)
   const link=page.url(),address=new URL(link).searchParams.get('bounty')
   assert.ok(address)
   await page.reload()

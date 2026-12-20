@@ -41,34 +41,57 @@ async function api(body){
   if(!res.ok)throw Error(next.error)
   return next
 }
+const pendingTransactions=new Map()
 async function run(action='state',arg,address=data?.key||data?.address) {
   if(busy)return
   busy=true
+  let pending
   document.body.classList.add('waiting')
   try{
     const viewer=walletSession?.account
     const session=walletSession
+    const retry=action==='recheck'
+    if(retry){
+      pending=pendingTransactions.get(arg)
+      if(!pending || pending.viewer!==viewer){
+        pending=undefined
+        throw Error('请切回提交这笔交易的钱包后重新查询。')
+      }
+      action=pending.action
+      address=pending.address
+    }
     const edit=['submit','updatePR','updateCommit'].includes(action)
     const signed=edit || ['create','fund','withdrawPR','vote','withdraw','refund'].includes(action)
-    if(edit){
+    const key=retry?arg:JSON.stringify([viewer?.toLowerCase(),action,action==='create'?arg.url:address])
+    if(live && signed && !retry && pendingTransactions.has(key)){
+      showTransaction(pendingTransactions.get(key))
+      return
+    }
+    if(edit && !retry){
       const form=$('#deliver')
       arg=await resolvePR(action,arg)
       if(!modal.open || form!==$('#deliver') || session!==walletSession || viewer!==walletSession?.account)return
     }
-    if(session && signed){
+    if(session && signed && !retry){
       if(!session.ready)throw Error(live?'请先切换至 Ethereum Sepolia':'请先切换至本地测试链')
       await verifyNetwork(session)
     }
-    let next=await api({action,arg,actor,address,viewer})
-    if(next.tx){
+    let next=retry?null:await api({action,arg,actor,address,viewer})
+    if(next?.tx){
       if(!session || session.account!==viewer)throw Error('签名账户已变化，请重新操作')
       await verifyNetwork(session)
       if(!session.ready || session.account!==viewer)throw Error('请重新确认钱包网络和地址')
       showPending(live?'请在钱包中确认 Sepolia 交易':'请在钱包中确认本地链交易')
       const hash=await session.provider.request({method:'eth_sendTransaction',params:[{...next.tx,chainId:data.network.id}]})
+      pending={key,action,address,viewer,hash,token:next.token}
+      if(live)pendingTransactions.set(key,pending)
+    }
+    if(pending){
       showPending('正在等待链上确认…')
-      if(live)transactionLink(hash)
-      next=await api({action:'confirm',address,viewer,hash,token:next.token})
+      if(live)transactionLink(pending.hash)
+      next=await api({action:'confirm',address,viewer,hash:pending.hash,token:pending.token})
+      pendingTransactions.delete(key)
+      pending=undefined
       if(live)$('#transaction')?.remove()
     }
     if(session!==walletSession || viewer!==walletSession?.account)return
@@ -94,6 +117,11 @@ async function run(action='state',arg,address=data?.key||data?.address) {
     const msg={faucet:'已收到 1 枚本地测试 ETH',fund:'资助成功，资金已由合约托管',submit:'已提交 PR，集资仍在继续',updateCommit:'参赛版本已更新',updatePR:'已替换参赛 PR',withdrawPR:'已撤回，可在截止前重新参赛',vote:'投票已记录',withdraw:'提现成功，资金已转入开发者账户',refund:'退款已到账',advance:'已进入'+phases[next.phase],reset:'示例已重置',create:'悬赏合约已部署'}
     if(msg[action])toast(msg[action])
   }catch(e){
+    if(live && pending){
+      if(e.reverted)pendingTransactions.delete(pending.key)
+      showTransaction(pending,e)
+      return
+    }
     if(!data){
       if(live)$('#main').innerHTML='<section class="card content"><h2>暂时无法读取悬赏</h2><p>请检查 Sepolia 连接或悬赏地址。</p><a href="/">返回首页</a> · <button class="outline" onclick="location.reload()">重新加载</button></section>'
       else $('#main').textContent=e.message
@@ -339,6 +367,7 @@ document.addEventListener('click',event=>{
     case 'amount': $('#amount').value=val;$('#amount').dispatchEvent(new Event('input',{bubbles:true}));break
     case 'more': $('#actions').innerHTML=fundForm();break
     case 'cancel': openCreate=false;modal.close();break
+    case 'recheck':run('recheck',val);break
     case 'showPR':tab=1;render();break
     case 'choose':
       dialog('确认选择「'+choiceLabel(val)+'」？',`<p>${val==='0'?'':'锁定版本 '+data.prs.find(p=>p.id===val).sha.slice(0,8)+'。'}本次投票权重为 ${data.pledges[actor]} ETH。提交后不能修改。</p><button class="primary wide" data-act="vote" data-val="${val}">确认投票</button>`);break
@@ -529,12 +558,21 @@ async function switchNetwork(){
   }
 }
 let lastRead=0,openCreate=false,updating=false
-function transactionLink(hash){
+function showTransaction({key,hash},error={}){
+  const message=error.reverted || error.unmatched || error.confirmed?error.message:'已提交，暂时无法确认结果。请重新查询，勿重复提交。'
+  $('#transaction')?.remove()
+  dialog(error.reverted?'交易已回滚':error.confirmed?'交易已确认':'核对交易',
+    `<p>${esc(message)}</p>
+     ${error.confirmed?`<p><a href="?bounty=${error.confirmed}">打开悬赏 →</a></p>`:''}
+     ${error.reverted?'':`<button class="primary wide" data-act="recheck" data-val="${esc(key)}">重新查询交易</button>`}`)
+  transactionLink(hash,'')
+}
+function transactionLink(hash,prefix='已提交 · '){
   if(!/^0x[0-9a-f]{64}$/i.test(hash))return
   $('#transaction')?.remove()
   const note=document.createElement('div')
   note.id='transaction'
-  note.innerHTML='已提交 · '+external('tx',hash,'查看交易')
+  note.innerHTML=prefix+external('tx',hash,'查看交易')
   ;(modal.open?modal:document.body).append(note)
 }
 function clockText(){
